@@ -3,6 +3,7 @@ import os from 'node:os';
 import http from 'node:http';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { execFile } from 'node:child_process';
 import { pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import mammoth from 'mammoth';
@@ -30,7 +31,7 @@ import { UpdateChecker } from './update-checker.js';
 import { WordPdfWorker } from './word-pdf-worker.js';
 import { PptPdfWorker } from './ppt-pdf-worker.js';
 import { loadDocxForViewer } from './parsers/docx.js';
-import { loadSheetPage } from './parsers/xlsx.js';
+import { loadSheetPageAsync } from './parsers/xlsx.js';
 import { loadPptxForViewer } from './parsers/pptx.js';
 
 declare const PACKAGE_VERSION: string;
@@ -191,6 +192,64 @@ function getKindForExt(ext: string): 'word' | 'excel' | 'ppt' {
   if (ext === '.docx' || ext === '.doc') return 'word';
   if (ext === '.xlsx' || ext === '.xls' || ext === '.csv') return 'excel';
   return 'ppt';
+}
+
+function execAgentApi(
+  args: string[],
+  projectId?: string,
+): Promise<Record<string, any>> {
+  return new Promise((resolve, reject) => {
+    const env = { ...process.env };
+    if (projectId) {
+      env.ANTIGRAVITY_PROJECT_ID = projectId;
+    }
+    const exe = process.env.ANTIGRAVITY_AGENTAPI_EXE;
+    const file = exe || 'agentapi';
+    const execArgs = exe ? ['agentapi', ...args] : args;
+    execFile(
+      file,
+      execArgs,
+      { env, encoding: 'utf-8', timeout: 15_000, maxBuffer: 2 * 1024 * 1024 },
+      (err, stdout, stderr) => {
+        if (err) {
+          const detail = (stderr || stdout || err.message || '').trim();
+          reject(new Error(detail || 'agentapi 调用失败'));
+          return;
+        }
+        const trimmed = (stdout || '').trim();
+        if (!trimmed) {
+          resolve({});
+          return;
+        }
+        try {
+          resolve(JSON.parse(trimmed));
+        } catch {
+          resolve({ raw: trimmed });
+        }
+      },
+    );
+  });
+}
+
+async function resolveConversationProjectId(
+  conversationId: string,
+): Promise<string> {
+  if (!conversationId) return process.env.ANTIGRAVITY_PROJECT_ID || '';
+  try {
+    const data = await execAgentApi(['get-conversation-metadata', conversationId]);
+    const metaEvent =
+      data?.response?.conversationMetadata ||
+      data?.response?.conversation_metadata;
+    const meta = metaEvent?.metadata;
+    return String(
+      meta?.projectId ||
+        meta?.project_id ||
+        process.env.ANTIGRAVITY_PROJECT_ID ||
+        '',
+    );
+  } catch {
+    return process.env.ANTIGRAVITY_PROJECT_ID || '';
+  }
 }
 
 function sendJson(
@@ -499,7 +558,7 @@ async function main(): Promise<void> {
       };
     }
     if (file.ext === '.xlsx' || file.ext === '.xls' || file.ext === '.csv') {
-      const payload = loadSheetPage(file.path, sheet, offset, limit, q);
+      const payload = await loadSheetPageAsync(file.path, sheet, offset, limit, q);
       return {
         path: file.path,
         name: file.name,
@@ -705,9 +764,81 @@ async function main(): Promise<void> {
         return;
       }
 
-      // All /api/* routes require Sidecar token when configured
-      if (pathname.startsWith('/api/') && !isAuthorized(req, urlObj)) {
+      // All /api/* and /_sidecar/* routes require Sidecar token when configured
+      if (
+        (pathname.startsWith('/api/') || pathname.startsWith('/_sidecar/')) &&
+        !isAuthorized(req, urlObj)
+      ) {
         sendJson(res, 401, { error: 'unauthorized' });
+        return;
+      }
+
+      if (
+        req.method === 'POST' &&
+        (pathname === '/api/send-comment' ||
+          pathname === '/_sidecar/send-message')
+      ) {
+        const body = await readJsonBody(req);
+        const message = String(body?.message || '').trim();
+        if (!message) {
+          sendJson(res, 400, { error: '消息内容不能为空' });
+          return;
+        }
+        const conversationId = String(
+          body?.conversationId || process.env.ANTIGRAVITY_CONVERSATION_ID || '',
+        ).trim();
+        if (!conversationId) {
+          sendJson(res, 400, {
+            ok: false,
+            error: '当前预览面板未关联对话 ID，请从对话链接打开或使用剪贴板粘贴',
+          });
+          return;
+        }
+        const projectId =
+          String(body?.projectId || '').trim() ||
+          (await resolveConversationProjectId(conversationId));
+        const args = ['send-message'];
+        if (body?.title) {
+          args.push('--title', String(body.title));
+        }
+        args.push(conversationId, message);
+        try {
+          const result = await execAgentApi(args, projectId || undefined);
+          sendJson(res, 200, {
+            ok: true,
+            conversationId,
+            result,
+          });
+        } catch (err: any) {
+          sendJson(res, 502, {
+            ok: false,
+            error: err?.message || '发送到对话失败',
+          });
+        }
+        return;
+      }
+
+      if (
+        req.method === 'POST' &&
+        pathname === '/_sidecar/get-conversation-metadata'
+      ) {
+        const body = await readJsonBody(req);
+        const conversationId = String(
+          body?.conversationId || process.env.ANTIGRAVITY_CONVERSATION_ID || '',
+        ).trim();
+        if (!conversationId) {
+          sendJson(res, 400, { error: '缺少 conversationId' });
+          return;
+        }
+        try {
+          const result = await execAgentApi([
+            'get-conversation-metadata',
+            conversationId,
+          ]);
+          sendJson(res, 200, result);
+        } catch (err: any) {
+          sendJson(res, 502, { error: err?.message || '获取会话信息失败' });
+        }
         return;
       }
 
@@ -922,7 +1053,7 @@ async function main(): Promise<void> {
             const payload = await loadDocxForViewer(tmpFile, cacheDir);
             sendJson(res, 200, { ...payload, path: null, name, ext });
           } else if (ext === '.xlsx' || ext === '.xls' || ext === '.csv') {
-            const payload = loadSheetPage(tmpFile, sheet, offset, limit, q);
+            const payload = await loadSheetPageAsync(tmpFile, sheet, offset, limit, q);
             sendJson(res, 200, { path: null, name, ext, ...payload });
           } else {
             const payload = await loadPptxForViewer(tmpFile);

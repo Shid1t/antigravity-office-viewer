@@ -12,7 +12,7 @@
     <div id="root">
       <header class="topbar">
         <button id="btn-switcher" class="switcher-btn" type="button" title="点击切换项目文件 / 最近文档">
-          <span class="switcher-icon">📄</span>
+          <span id="switcher-icon" class="switcher-icon"></span>
           <span id="file-badge" class="file-badge">Office 预览</span>
           <span id="ext-pill" class="ext-pill hidden"></span>
           <span id="watch-dot" class="watch-dot hidden" title="实时监听变更中"></span>
@@ -28,6 +28,7 @@
 
           <div id="excel-controls" class="inline-controls hidden">
             <span id="excel-stats" class="meta-text"></span>
+            <button id="btn-excel-styled" class="btn btn-sm btn-toggle active hidden" type="button" title="显示或隐藏原表字体、颜色、边框、列宽与行高">原样</button>
             <button id="btn-excel-freeze" class="btn btn-sm btn-toggle active" type="button" title="冻结第 1 行作为表头">冻结首行</button>
             <button id="btn-excel-copy-md" class="btn btn-sm" type="button" title="复制当前视图为 Markdown 表格">复制MD</button>
             <button id="btn-excel-more" class="btn btn-sm hidden" type="button">加载更多</button>
@@ -47,6 +48,12 @@
             </div>
           </div>
 
+          <div id="topbar-zoom" class="topbar-zoom hidden" role="group" aria-label="文档缩放">
+            <button id="btn-top-zoom-out" class="zoom-step-btn" type="button" title="缩小 (Cmd/Ctrl+-)">－</button>
+            <button id="btn-top-zoom-reset" class="zoom-pct-btn" type="button" title="重置/自适应 (Cmd/Ctrl+0)">100%</button>
+            <button id="btn-top-zoom-in" class="zoom-step-btn" type="button" title="放大 (Cmd/Ctrl+=)">＋</button>
+          </div>
+          <button id="btn-annotate" class="btn btn-sm btn-toggle hidden" type="button" title="开启标注模式：点击单元格/段落或选中文字后输入修改意见并发送到对话">📌 标注</button>
           <button id="btn-search-toggle" class="icon-btn hidden" type="button" title="搜索 / 筛选 (Ctrl+F)">🔍</button>
           <button id="btn-refresh" class="icon-btn hidden" type="button" title="刷新当前文档">↻</button>
           <button id="btn-open-ext" class="icon-btn hidden" type="button" title="用系统默认软件打开">↗</button>
@@ -106,7 +113,11 @@
       <main id="stage" class="stage">
         <div id="home-view" class="home-view">
           <div id="dropzone" class="dropzone">
-            <div class="dropzone-icon">📄</div>
+            <div class="dropzone-icon dropzone-trio" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="28" height="28"><rect x="4" y="2" width="18" height="20" rx="2.5" fill="#2B579A" opacity="0.22"/><rect x="4" y="2" width="18" height="20" rx="2.5" fill="none" stroke="#2B579A" stroke-width="1.2"/><path d="M10 8h9M10 12h9M10 16h6" stroke="#2B579A" stroke-width="1.3" stroke-linecap="round"/><rect x="1.5" y="5" width="12" height="14" rx="2" fill="#185ABD"/><path d="M4.2 8.7h1.4l1.1 4.4 1.1-4.4h1.3l1.1 4.4 1.1-4.4h1.3l-1.7 6.6H9.6L8.4 11l-1.2 4.3H5.9L4.2 8.7z" fill="#fff"/></svg>
+              <svg viewBox="0 0 24 24" width="28" height="28"><rect x="4" y="2" width="18" height="20" rx="2.5" fill="#107C41" opacity="0.22"/><rect x="4" y="2" width="18" height="20" rx="2.5" fill="none" stroke="#107C41" stroke-width="1.2"/><path d="M10 7.5h9M10 11.5h9M10 15.5h9M14.5 4.5v15" stroke="#107C41" stroke-width="1.2"/><rect x="1.5" y="5" width="12" height="14" rx="2" fill="#107C41"/><path d="M4.4 8.7H6l1.5 2.4L9 8.7h1.6l-2.3 3.3 2.4 3.3H9.1l-1.6-2.4-1.6 2.4H4.3l2.4-3.3-2.3-3.3z" fill="#fff"/></svg>
+              <svg viewBox="0 0 24 24" width="28" height="28"><rect x="4" y="2" width="18" height="20" rx="2.5" fill="#D24726" opacity="0.22"/><rect x="4" y="2" width="18" height="20" rx="2.5" fill="none" stroke="#D24726" stroke-width="1.2"/><circle cx="15.5" cy="12" r="4" fill="#D24726" opacity="0.45"/><path d="M15.5 8v4h4a4 4 0 0 0-4-4z" fill="#D24726"/><rect x="1.5" y="5" width="12" height="14" rx="2" fill="#D24726"/><path d="M4.8 8.7h3.1c1.6 0 2.6.9 2.6 2.2s-1 2.2-2.6 2.2H6.3v2.2H4.8V8.7zm1.5 1.3v1.8h1.4c.8 0 1.3-.3 1.3-.9s-.5-.9-1.3-.9H6.3z" fill="#fff"/></svg>
+            </div>
             <div class="dropzone-title">点击左上角「文件名 ▾」一键切换项目文档，或拖入此处</div>
             <div class="dropzone-sub">支持 Word (.docx / .doc)、Excel (.xlsx / .xls / .csv)、PowerPoint (.pptx)</div>
             <div class="home-controls">
@@ -201,6 +212,30 @@
         </div>
         <div id="drawer-body" class="drawer-body"></div>
       </aside>
+
+      <button id="annotate-fab" class="annotate-fab hidden" type="button" title="对此处添加标注并发送到对话">📌 标注修改</button>
+
+      <div id="annotate-popover" class="annotate-popover hidden" role="dialog" aria-label="添加修改标注">
+        <div class="annotate-head">
+          <span id="annotate-loc" class="annotate-loc">标注位置</span>
+          <button id="btn-annotate-close" class="icon-btn" type="button" title="关闭 (Esc)">✕</button>
+        </div>
+        <div id="annotate-quote" class="annotate-quote hidden"></div>
+        <textarea
+          id="annotate-input"
+          class="annotate-input"
+          rows="3"
+          placeholder="输入需要修改的意见…（Enter 发送，Shift+Enter 换行）"
+        ></textarea>
+        <div class="annotate-actions">
+          <span class="annotate-hint">Enter 直接发送到对话</span>
+          <div class="annotate-btns">
+            <button id="btn-annotate-copy" class="btn btn-sm" type="button" title="复制标注文本到剪贴板">复制</button>
+            <button id="btn-annotate-cancel" class="btn btn-sm" type="button">取消</button>
+            <button id="btn-annotate-send" class="btn btn-sm btn-primary" type="button">发送</button>
+          </div>
+        </div>
+      </div>
 
       <div id="toast" class="toast hidden"></div>
     </div>

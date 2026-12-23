@@ -9,6 +9,13 @@ import {
   ensureParentDir,
   resolveLocalPath,
 } from '../win-helpers.js';
+import {
+  extractSheetStyleSlice,
+  invalidateWorkbookStyleCache,
+  type XlsxCellStyle,
+} from './xlsx-styles.js';
+
+export type { XlsxCellStyle };
 
 export interface SheetMerge {
   s: { r: number; c: number };
@@ -29,6 +36,13 @@ export interface XlsxViewerPayload {
   rowNumbers?: number[];
   filtered?: boolean;
   matchedRows?: number;
+  styled?: boolean;
+  colWidths?: number[];
+  hiddenCols?: number[];
+  rowHeights?: Array<number | null>;
+  hiddenRowFlags?: boolean[];
+  styles?: Record<string, XlsxCellStyle>;
+  cellStyleIds?: Array<Array<number | null>>;
 }
 
 export interface XlsxCellUpdate {
@@ -71,6 +85,7 @@ function invalidateWorkbookCache(filePath: string): void {
       workbookCache.delete(key);
     }
   }
+  invalidateWorkbookStyleCache(filePath);
 }
 
 function decodeCsvBuffer(buf: Buffer): string {
@@ -276,6 +291,61 @@ export function loadSheetPage(
 ): XlsxViewerPayload {
   const wb = readWorkbookSafe(filePath);
   return loadSheetPageFromWorkbook(wb, sheetName, offset, limit, filterQuery);
+}
+
+/**
+ * Loads a paginated window of cells, merges, AND original OOXML styling
+ * (fonts, colors, fills, borders, alignments, column widths, row heights)
+ * for .xlsx workbooks. Falls back gracefully to plain data for .xls/.csv.
+ */
+export async function loadSheetPageAsync(
+  filePath: string,
+  sheetName?: string,
+  offset = 0,
+  limit = 300,
+  filterQuery?: string,
+): Promise<XlsxViewerPayload> {
+  const wb = readWorkbookSafe(filePath);
+  const payload = loadSheetPageFromWorkbook(wb, sheetName, offset, limit, filterQuery);
+  const ext = path.extname(filePath).toLowerCase();
+  if (
+    (ext !== '.xlsx' && ext !== '.xlsm') ||
+    !payload.activeSheet ||
+    !payload.rowNumbers ||
+    payload.rowNumbers.length === 0 ||
+    payload.totalCols === 0
+  ) {
+    return payload;
+  }
+
+  const ws = wb.Sheets[payload.activeSheet];
+  const rawMerges = payload.filtered
+    ? undefined
+    : ((ws?.['!merges'] || []) as Array<{
+        s: { r: number; c: number };
+        e: { r: number; c: number };
+      }>);
+
+  const styleSlice = await extractSheetStyleSlice(
+    filePath,
+    payload.activeSheet,
+    payload.rowNumbers,
+    payload.totalCols,
+    MAX_DISPLAY_COLS,
+    rawMerges,
+  );
+  if (!styleSlice) return payload;
+
+  return {
+    ...payload,
+    styled: true,
+    colWidths: styleSlice.colWidths,
+    hiddenCols: styleSlice.hiddenCols,
+    rowHeights: styleSlice.rowHeights,
+    hiddenRowFlags: styleSlice.hiddenRowFlags,
+    styles: styleSlice.styles,
+    cellStyleIds: styleSlice.cellStyleIds,
+  };
 }
 
 /**

@@ -21,6 +21,15 @@
   </p>
 </div>
 
+> **本分支增强版说明（v2.4.0）**：基于 [RaidenMeiDes/antigravity-office-viewer](https://github.com/RaidenMeiDes/antigravity-office-viewer)（MIT 协议）二次开发，保留原版权与全部核心能力，并新增以下改进：
+> - **深色/浅色主题修复**：优先映射 Antigravity Sidecar 原生 CSS Token（`--background` / `--foreground` / `--border` 等），彻底解决深色模式白底白字问题。
+> - **Excel `.xlsx` / `.xlsm` 原表真实样式还原**：零新增依赖解析 `styles.xml` 与 `theme1.xml`（兼容 WPS 主题色 + tint 与 `openpyxl` `00xxxxxx` 填充色），还原字体、颜色、边框、对齐、合并边框缝合、列宽与行高，支持顶栏 **`原样`** 一键切换。
+> - **全格式顶栏缩放**：Word / PDF / Excel / PPT 全部支持顶栏 `－ | 100% | ＋`、`Cmd/Ctrl + + / - / 0` 与滚轮/触控板捏合（`40%–250%`）。
+> - **文档标注直发对话**：顶栏 `📌 标注` 或划词弹出意见框，按 `Enter` 通过 Sidecar `agentapi` 直接发送到当前对话让 AI 按定位修改（支持剪贴板/批注回退）。
+> - **Excel 手动拖拽调整列宽与行高**：拖动列右边缘 / 行号底边实时预览像素值，双击自动适配或重置，按文件与工作表本地自动记忆。
+> - **全新图标与清爽聊天链接**：重绘 `assets/logo.svg`，聊天胶囊去掉重复 `📄` 改为 `Word / Excel / PPT · 文件名`，面板内全面换用分色 W/X/P 矢量图标。
+> - **内置演示文件**：`examples/` 目录提供模拟 `.xlsx` / `.docx` / `.pptx` 演示文件，安装后可直接打开体验全部效果。
+
 > 基于 Antigravity 官方 MCP 与 Sidecar 右侧面板协议本地运行，只读写你指定的本地文档，不修改客户端安装包，也不上传任何文件到外部服务器。
 
 ---

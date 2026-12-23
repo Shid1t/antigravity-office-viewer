@@ -1,27 +1,30 @@
 :root {
-  --bg: var(--color-background-primary, #ffffff);
-  --bg-sec: var(--color-background-secondary, #f8fafc);
-  --bg-ter: var(--color-background-tertiary, #f1f5f9);
-  --fg: var(--color-text-primary, #0f172a);
-  --fg-sec: var(--color-text-secondary, #475569);
-  --fg-ter: var(--color-text-tertiary, #94a3b8);
-  --border: var(--color-border-primary, #e2e8f0);
-  --accent: #2563eb;
-  --accent-fg: #ffffff;
-  --danger: var(--color-text-danger, #dc2626);
+  color-scheme: light;
+  --bg: var(--background, var(--color-background-primary, #ffffff));
+  --bg-sec: var(--card, var(--color-background-secondary, #f8fafc));
+  --bg-ter: var(--muted, var(--secondary, var(--color-background-tertiary, #f1f5f9)));
+  --fg: var(--foreground, var(--color-text-primary, #0f172a));
+  --fg-sec: var(--muted-foreground, var(--secondary-foreground, var(--color-text-secondary, #475569)));
+  --fg-ter: var(--placeholder, var(--muted-foreground, var(--color-text-tertiary, #94a3b8)));
+  --ov-border: var(--border, var(--card-border, var(--color-border-primary, #e2e8f0)));
+  --accent: var(--primary, #2563eb);
+  --accent-fg: var(--primary-foreground, #ffffff);
+  --danger: var(--error, var(--color-text-danger, #dc2626));
   --success: #16a34a;
-  --font: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif);
+  --font: var(--font-family, var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif));
 }
 
 [data-theme="dark"] {
-  --bg: var(--color-background-primary, #111827);
-  --bg-sec: var(--color-background-secondary, #1f2937);
-  --bg-ter: var(--color-background-tertiary, #374151);
-  --fg: var(--color-text-primary, #f3f4f6);
-  --fg-sec: var(--color-text-secondary, #9ca3af);
-  --fg-ter: var(--color-text-tertiary, #6b7280);
-  --border: var(--color-border-primary, #374151);
-  --accent: #3b82f6;
+  color-scheme: dark;
+  --bg: var(--background, var(--color-background-primary, #111827));
+  --bg-sec: var(--card, var(--color-background-secondary, #1f2937));
+  --bg-ter: var(--muted, var(--secondary, var(--color-background-tertiary, #374151)));
+  --fg: var(--foreground, var(--color-text-primary, #f3f4f6));
+  --fg-sec: var(--muted-foreground, var(--secondary-foreground, var(--color-text-secondary, #9ca3af)));
+  --fg-ter: var(--placeholder, var(--muted-foreground, var(--color-text-tertiary, #6b7280)));
+  --ov-border: var(--border, var(--card-border, var(--color-border-primary, #374151)));
+  --accent: var(--primary, #3b82f6);
+  --accent-fg: var(--primary-foreground, #ffffff);
 }
 
 * {
@@ -62,7 +65,7 @@ html, body {
   gap: 6px;
   padding: 0 8px;
   background: var(--bg-sec);
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--ov-border);
   flex-shrink: 0;
   flex-wrap: nowrap;
 }
@@ -72,7 +75,8 @@ html, body {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  min-width: 0;
+  min-width: 60px;
+  flex: 1 1 auto;
   max-width: 55%;
   height: 26px;
   padding: 0 8px;
@@ -88,12 +92,74 @@ html, body {
 
 .switcher-btn:hover {
   background: var(--bg-ter);
-  border-color: var(--border);
+  border-color: var(--ov-border);
 }
 
 .switcher-icon {
   flex-shrink: 0;
-  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+}
+
+.switcher-icon svg,
+.doc-type-icon svg {
+  display: block;
+}
+
+.doc-type-icon {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+}
+
+.dropzone-trio {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.ext-pill.is-word {
+  color: #185ABD;
+  border-color: rgba(24, 90, 189, 0.32);
+  background: rgba(24, 90, 189, 0.12);
+}
+
+.ext-pill.is-excel {
+  color: #107C41;
+  border-color: rgba(16, 124, 65, 0.32);
+  background: rgba(16, 124, 65, 0.12);
+}
+
+.ext-pill.is-ppt {
+  color: #D24726;
+  border-color: rgba(210, 71, 38, 0.32);
+  background: rgba(210, 71, 38, 0.12);
+}
+
+[data-theme="dark"] .ext-pill.is-word {
+  color: #60A5FA;
+  border-color: rgba(96, 165, 250, 0.35);
+  background: rgba(37, 99, 235, 0.2);
+}
+
+[data-theme="dark"] .ext-pill.is-excel {
+  color: #4ADE80;
+  border-color: rgba(74, 222, 128, 0.35);
+  background: rgba(22, 163, 74, 0.2);
+}
+
+[data-theme="dark"] .ext-pill.is-ppt {
+  color: #FB923C;
+  border-color: rgba(251, 146, 60, 0.35);
+  background: rgba(234, 88, 12, 0.2);
 }
 
 .file-badge {
@@ -116,7 +182,7 @@ html, body {
   text-transform: uppercase;
   background: var(--bg-ter);
   color: var(--fg-sec);
-  border: 1px solid var(--border);
+  border: 1px solid var(--ov-border);
   flex-shrink: 0;
 }
 
@@ -157,7 +223,7 @@ html, body {
 
 .segmented {
   display: inline-flex;
-  border: 1px solid var(--border);
+  border: 1px solid var(--ov-border);
   border-radius: 6px;
   overflow: hidden;
   background: var(--bg);
@@ -166,7 +232,7 @@ html, body {
 .seg-btn {
   appearance: none;
   border: none;
-  border-right: 1px solid var(--border);
+  border-right: 1px solid var(--ov-border);
   background: transparent;
   color: var(--fg-sec);
   padding: 2px 8px;
@@ -189,7 +255,7 @@ html, body {
 
 .btn, .icon-btn {
   appearance: none;
-  border: 1px solid var(--border);
+  border: 1px solid var(--ov-border);
   background: var(--bg);
   color: var(--fg);
   border-radius: 6px;
@@ -251,14 +317,14 @@ html, body {
   gap: 5px;
   padding: 5px 10px;
   background: var(--bg-sec);
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--ov-border);
   flex-shrink: 0;
 }
 
 .search-input {
   flex: 1;
   min-width: 100px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--ov-border);
   background: var(--bg);
   color: var(--fg);
   border-radius: 6px;
@@ -330,7 +396,7 @@ html, body {
 
 .menu-divider {
   height: 1px;
-  background: var(--border);
+  background: var(--ov-border);
   margin: 2px 4px;
 }
 
@@ -357,7 +423,7 @@ html, body {
   right: 8px;
   min-width: 210px;
   background: var(--bg);
-  border: 1px solid var(--border);
+  border: 1px solid var(--ov-border);
   border-radius: 8px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
   padding: 6px;
@@ -373,7 +439,7 @@ html, body {
   justify-content: space-between;
   gap: 8px;
   padding: 4px 6px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--ov-border);
 }
 
 .menu-label {
@@ -392,6 +458,53 @@ html, body {
   color: var(--fg-sec);
   min-width: 36px;
   text-align: center;
+}
+
+.topbar-zoom {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--ov-border);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--bg);
+  flex-shrink: 0;
+}
+
+.zoom-step-btn,
+.zoom-pct-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--fg);
+  height: 24px;
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  white-space: nowrap;
+}
+
+.zoom-step-btn {
+  width: 22px;
+  font-size: 12px;
+}
+
+.zoom-pct-btn {
+  min-width: 38px;
+  padding: 0 4px;
+  border-left: 1px solid var(--ov-border);
+  border-right: 1px solid var(--ov-border);
+  color: var(--fg-sec);
+  font-variant-numeric: tabular-nums;
+}
+
+.zoom-step-btn:hover,
+.zoom-pct-btn:hover {
+  background: var(--bg-ter);
+  color: var(--fg);
 }
 
 .menu-item {
@@ -434,7 +547,7 @@ html, body {
 }
 
 .dropzone {
-  border: 2px dashed var(--border);
+  border: 2px dashed var(--ov-border);
   border-radius: 10px;
   padding: 20px 14px;
   text-align: center;
@@ -480,7 +593,7 @@ html, body {
 
 .path-input {
   flex: 1;
-  border: 1px solid var(--border);
+  border: 1px solid var(--ov-border);
   background: var(--bg);
   color: var(--fg);
   border-radius: 6px;
@@ -526,7 +639,7 @@ html, body {
 .spinner {
   width: 24px;
   height: 24px;
-  border: 3px solid var(--border);
+  border: 3px solid var(--ov-border);
   border-top-color: var(--accent);
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
@@ -538,7 +651,7 @@ html, body {
 
 .error-box {
   max-width: 460px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--ov-border);
   background: var(--bg-sec);
   border-radius: 10px;
   padding: 16px;
@@ -598,6 +711,7 @@ html, body {
 }
 
 .word-docx-container .docx-wrapper > section.docx {
+  color: #0f172a;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.14);
   margin-bottom: 12px !important;
 }
@@ -610,7 +724,7 @@ html, body {
   color: var(--fg);
   padding: 22px 26px;
   border-radius: 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--ov-border);
   line-height: 1.75;
   font-size: 14px;
 }
@@ -624,7 +738,7 @@ html, body {
 
 .word-reading-container th,
 .word-reading-container td {
-  border: 1px solid var(--border);
+  border: 1px solid var(--ov-border);
   padding: 6px 10px;
   text-align: left;
 }
@@ -800,6 +914,7 @@ mark.doc-hit.doc-hit-active {
   flex: 1;
   overflow: auto;
   background: var(--bg);
+  color: var(--fg);
 }
 
 .excel-table {
@@ -811,7 +926,7 @@ mark.doc-hit.doc-hit-active {
 
 .excel-table th,
 .excel-table td {
-  border: 1px solid var(--border);
+  border: 1px solid var(--ov-border);
   padding: 4px 8px;
   max-width: 280px;
   overflow: hidden;
@@ -845,6 +960,108 @@ mark.doc-hit.doc-hit-active {
 .excel-table thead th.corner {
   left: 0;
   z-index: 3;
+  cursor: pointer;
+}
+
+/* Manual column width & row height resize handles */
+.excel-table thead th:not(.corner) {
+  user-select: none;
+  overflow: visible;
+}
+
+.excel-table td.row-num {
+  overflow: visible;
+}
+
+.col-resize-handle {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  width: 7px;
+  height: 100%;
+  cursor: col-resize;
+  z-index: 5;
+  touch-action: none;
+}
+
+.col-resize-handle::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 3px;
+  width: 2px;
+  border-radius: 1px;
+  background: transparent;
+  transition: background 0.1s ease;
+}
+
+.col-resize-handle:hover::after,
+.col-resize-handle.active::after {
+  background: var(--accent);
+}
+
+.row-resize-handle {
+  position: absolute;
+  left: 0;
+  bottom: -3px;
+  width: 100%;
+  height: 6px;
+  cursor: row-resize;
+  z-index: 4;
+  touch-action: none;
+}
+
+.row-resize-handle::after {
+  content: '';
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  top: 2px;
+  height: 2px;
+  border-radius: 1px;
+  background: transparent;
+  transition: background 0.1s ease;
+}
+
+.row-resize-handle:hover::after,
+.row-resize-handle.active::after {
+  background: var(--accent);
+}
+
+.excel-table.excel-fixed-layout {
+  table-layout: fixed;
+  width: max-content;
+}
+
+.excel-table.excel-has-custom-dims thead th.corner {
+  color: var(--accent);
+}
+
+body.excel-resizing-col,
+body.excel-resizing-col * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
+body.excel-resizing-row,
+body.excel-resizing-row * {
+  cursor: row-resize !important;
+  user-select: none !important;
+}
+
+.resize-tooltip {
+  position: fixed;
+  z-index: 80;
+  pointer-events: none;
+  background: #0f172a;
+  color: #f8fafc;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  padding: 2px 7px;
+  border-radius: 5px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
+  white-space: nowrap;
 }
 
 .excel-table tbody td.row-num:hover {
@@ -864,7 +1081,7 @@ mark.doc-hit.doc-hit-active {
   z-index: 2;
   background: var(--bg-sec);
   font-weight: 600;
-  border-bottom: 2px solid var(--border);
+  border-bottom: 2px solid var(--ov-border);
 }
 
 .excel-table.freeze-header tbody tr:first-child td.row-num {
@@ -876,19 +1093,81 @@ mark.doc-hit.doc-hit-active {
   cursor: pointer;
 }
 
+/* Faithful Excel original-style rendering mode */
+.excel-table.excel-styled {
+  table-layout: fixed;
+  width: max-content;
+  background: #ffffff;
+  color: #111827;
+}
+
+.excel-table.excel-styled th,
+.excel-table.excel-styled td {
+  border: 1px solid #d4d4d8;
+  max-width: none;
+  padding: 2px 6px;
+  line-height: 1.3;
+  vertical-align: middle;
+}
+
+.excel-table.excel-styled thead th {
+  background: #f1f5f9;
+  color: #475569;
+  border-color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.excel-table.excel-styled .row-num {
+  background: #f1f5f9;
+  color: #64748b;
+  border-color: #cbd5e1;
+  font-size: 11px;
+  width: 40px;
+  min-width: 40px;
+  max-width: 40px;
+}
+
+.excel-table.excel-styled tbody td:not(.row-num) {
+  background: #ffffff;
+  color: #111827;
+}
+
+.excel-table.excel-styled tbody td.wrap-cell {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: break-word;
+  text-overflow: clip;
+}
+
+.excel-table.excel-styled tbody tr.excel-hidden-row {
+  display: none;
+}
+
+.excel-table.excel-styled th.excel-hidden-col,
+.excel-table.excel-styled td.excel-hidden-col {
+  display: none;
+}
+
+.excel-table.excel-styled.freeze-header tbody tr:first-child td:not(.row-num) {
+  background: #ffffff;
+  font-weight: normal;
+  border-bottom: 1px solid #cbd5e1;
+}
+
 .excel-tabs {
   display: flex;
   align-items: center;
   gap: 4px;
   padding: 5px 8px;
   background: var(--bg-sec);
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--ov-border);
   overflow-x: auto;
   flex-shrink: 0;
 }
 
 .sheet-tab {
-  border: 1px solid var(--border);
+  border: 1px solid var(--ov-border);
   background: var(--bg);
   color: var(--fg-sec);
   border-radius: 5px;
@@ -927,13 +1206,12 @@ mark.doc-hit.doc-hit-active {
   flex: 1;
   min-height: 0;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
+  overflow: auto;
 }
 
 .ppt-canvas {
   position: relative;
+  margin: auto;
   width: 100%;
   background: #ffffff;
   color: #0f172a;
@@ -996,7 +1274,7 @@ mark.doc-hit.doc-hit-active {
 
 .ppt-notes-panel {
   background: var(--bg-sec);
-  border: 1px solid var(--border);
+  border: 1px solid var(--ov-border);
   border-radius: 8px;
   padding: 8px 12px;
   max-height: 100px;
@@ -1028,7 +1306,7 @@ mark.doc-hit.doc-hit-active {
   min-width: 100px;
   max-width: 145px;
   padding: 5px 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--ov-border);
   border-radius: 6px;
   background: var(--bg);
   color: var(--fg);
@@ -1057,7 +1335,7 @@ mark.doc-hit.doc-hit-active {
 
 .ppt-outline-card {
   background: var(--bg);
-  border: 1px solid var(--border);
+  border: 1px solid var(--ov-border);
   border-radius: 8px;
   padding: 10px 12px;
 }
@@ -1090,7 +1368,7 @@ mark.doc-hit.doc-hit-active {
   bottom: 0;
   width: min(340px, 90vw);
   background: var(--bg);
-  border-right: 1px solid var(--border);
+  border-right: 1px solid var(--ov-border);
   z-index: 31;
   display: flex;
   flex-direction: column;
@@ -1102,7 +1380,7 @@ mark.doc-hit.doc-hit-active {
   align-items: center;
   justify-content: space-between;
   padding: 7px 10px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--ov-border);
   background: var(--bg-sec);
   flex-shrink: 0;
 }
@@ -1125,7 +1403,7 @@ mark.doc-hit.doc-hit-active {
 
 .drawer-search {
   width: 100%;
-  border: 1px solid var(--border);
+  border: 1px solid var(--ov-border);
   background: var(--bg-sec);
   color: var(--fg);
   border-radius: 6px;
@@ -1148,7 +1426,7 @@ mark.doc-hit.doc-hit-active {
 }
 
 .folder-card {
-  border: 1px solid var(--border);
+  border: 1px solid var(--ov-border);
   border-radius: 8px;
   background: var(--bg-sec);
   overflow: hidden;
@@ -1160,7 +1438,7 @@ mark.doc-hit.doc-hit-active {
   justify-content: space-between;
   gap: 8px;
   padding: 6px 10px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--ov-border);
   background: var(--bg-ter);
 }
 
@@ -1203,7 +1481,7 @@ mark.doc-hit.doc-hit-active {
   gap: 8px;
   padding: 6px 10px;
   border: none;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--ov-border);
   background: transparent;
   color: var(--fg);
   font-family: inherit;
@@ -1274,5 +1552,147 @@ mark.doc-hit.doc-hit-active {
   border-radius: 6px;
   font-size: 12px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
-  z-index: 50;
+  z-index: 60;
+}
+
+/* Annotation mode & composer popover */
+#root.annotate-mode .stage {
+  cursor: crosshair;
+}
+
+#root.annotate-mode .excel-table tbody td:not(.row-num):hover,
+#root.annotate-mode .ppt-el:hover,
+#root.annotate-mode .word-reading-container p:hover,
+#root.annotate-mode .word-reading-container td:hover,
+#root.annotate-mode .word-reading-container li:hover,
+#root.annotate-mode .word-reading-container h1:hover,
+#root.annotate-mode .word-reading-container h2:hover,
+#root.annotate-mode .word-reading-container h3:hover {
+  outline: 2px dashed #f59e0b !important;
+  outline-offset: -1px;
+  cursor: crosshair;
+}
+
+.annotated-mark {
+  position: relative;
+  outline: 2px solid #f59e0b !important;
+  outline-offset: -1px;
+}
+
+.annotated-mark::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 0;
+  height: 0;
+  border-style: solid;
+  border-width: 0 7px 7px 0;
+  border-color: transparent #f59e0b transparent transparent;
+  pointer-events: none;
+}
+
+.annotate-fab {
+  position: fixed;
+  z-index: 52;
+  appearance: none;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--accent-fg);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.24);
+  white-space: nowrap;
+}
+
+.annotate-fab:hover {
+  filter: brightness(1.06);
+}
+
+.annotate-popover {
+  position: fixed;
+  z-index: 55;
+  width: min(360px, calc(100vw - 20px));
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--ov-border);
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.32);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.annotate-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.annotate-loc {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.annotate-quote {
+  font-size: 11.5px;
+  color: var(--fg-sec);
+  background: var(--bg-sec);
+  border-left: 3px solid #f59e0b;
+  padding: 5px 8px;
+  border-radius: 4px;
+  max-height: 58px;
+  overflow: hidden;
+  word-break: break-word;
+  white-space: pre-wrap;
+}
+
+.annotate-input {
+  width: 100%;
+  min-height: 68px;
+  max-height: 180px;
+  resize: vertical;
+  border: 1px solid var(--ov-border);
+  background: var(--bg-sec);
+  color: var(--fg);
+  border-radius: 7px;
+  padding: 7px 9px;
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1.45;
+  outline: none;
+}
+
+.annotate-input:focus {
+  border-color: var(--accent);
+}
+
+.annotate-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.annotate-hint {
+  font-size: 10.5px;
+  color: var(--fg-ter);
+  white-space: nowrap;
+}
+
+.annotate-btns {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
 }

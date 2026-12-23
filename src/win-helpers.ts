@@ -584,7 +584,7 @@ export function openFileDialog(): Promise<string | null> {
 /**
  * Official GitHub repository & Release allowlist constants for update notifications.
  */
-export const GITHUB_REPO = 'RaidenMeiDes/antigravity-office-viewer';
+export const GITHUB_REPO = 'Shid1t/antigravity-office-viewer';
 export const DEFAULT_RELEASES_PAGE_URL = `https://github.com/${GITHUB_REPO}/releases/latest`;
 
 /**
@@ -898,10 +898,19 @@ export function buildSidecarLink(filePath: string): {
 } {
   const normalized = path.resolve(filePath);
   const name = path.basename(normalized);
+  const ext = path.extname(normalized).toLowerCase();
+  const tag =
+    ext === '.docx' || ext === '.doc'
+      ? 'Word'
+      : ext === '.xlsx' || ext === '.xls' || ext === '.csv'
+        ? 'Excel'
+        : ext === '.pptx'
+          ? 'PPT'
+          : 'Office';
   const url = `sidecar://office-viewer/viewer/ui.html?path=${encodeURIComponent(normalized)}`;
   return {
     url,
-    markdown: `[📄 ${name}](${url})`,
+    markdown: `[${tag} · ${name}](${url})`,
   };
 }
 

@@ -17,6 +17,9 @@ interface ViewerPrefs {
   wordEngine?: WordEngine;
   pptEngine?: PptEngine;
   excelFreezeHeader?: boolean;
+  excelStyled?: boolean;
+  excelZoom?: number;
+  pptZoom?: number;
   dismissedUpdateVersion?: string;
 }
 
@@ -171,6 +174,10 @@ interface ViewerState {
   excelPayload: any | null;
   excelFilter: string;
   excelFreezeHeader: boolean;
+  excelStyled: boolean;
+  excelZoom: number;
+  pptZoom: number;
+  annotateMode: boolean;
   pptPayload: any | null;
   pptSlideIdx: number;
   pptShowNotes: boolean;
@@ -214,6 +221,20 @@ const state: ViewerState = {
   excelPayload: null,
   excelFilter: '',
   excelFreezeHeader: initialPrefs.excelFreezeHeader !== false,
+  excelStyled: initialPrefs.excelStyled !== false,
+  excelZoom:
+    typeof initialPrefs.excelZoom === 'number' &&
+    initialPrefs.excelZoom >= 0.4 &&
+    initialPrefs.excelZoom <= 2.5
+      ? initialPrefs.excelZoom
+      : 1,
+  pptZoom:
+    typeof initialPrefs.pptZoom === 'number' &&
+    initialPrefs.pptZoom >= 0.4 &&
+    initialPrefs.pptZoom <= 2.5
+      ? initialPrefs.pptZoom
+      : 1,
+  annotateMode: false,
   pptPayload: null,
   pptSlideIdx: 0,
   pptShowNotes: false,
@@ -309,6 +330,7 @@ const elPptNotesPanel = $('ppt-notes-panel');
 const elPptNotesText = $('ppt-notes-text');
 const elPptThumbs = $('ppt-thumbs');
 
+const elSwitcherIcon = $('switcher-icon');
 const elFileBadge = $('file-badge');
 const elExtPill = $('ext-pill');
 const elWatchDot = $('watch-dot');
@@ -330,6 +352,15 @@ const elMoreMenu = $('more-menu');
 const elBtnMore = $('btn-more');
 const elMenuCheckUpdate = $('menu-check-update');
 const elMenuZoomRow = $('menu-zoom-row');
+const elTopbarZoom = $('topbar-zoom');
+const elTopZoomPct = $('btn-top-zoom-reset');
+const elBtnAnnotate = $('btn-annotate');
+const elAnnotateFab = $('annotate-fab');
+const elAnnotatePopover = $('annotate-popover');
+const elAnnotateLoc = $('annotate-loc');
+const elAnnotateQuote = $('annotate-quote');
+const elAnnotateInput = $('annotate-input') as HTMLTextAreaElement;
+const elBtnAnnotateSend = $('btn-annotate-send') as HTMLButtonElement;
 const elMenuReveal = $('menu-reveal');
 const elMenuWatch = $('menu-watch');
 const elBtnRefresh = $('btn-refresh');
@@ -546,18 +577,49 @@ async function runUpdateCheck(manual: boolean): Promise<void> {
   }
 }
 
+function parseRgbColor(raw: string): [number, number, number] | null {
+  const s = raw.trim();
+  const hex6 = s.match(/^#([0-9a-f]{6})$/i);
+  if (hex6) {
+    const h = hex6[1];
+    return [
+      parseInt(h.slice(0, 2), 16),
+      parseInt(h.slice(2, 4), 16),
+      parseInt(h.slice(4, 6), 16),
+    ];
+  }
+  const hex3 = s.match(/^#([0-9a-f]{3})$/i);
+  if (hex3) {
+    const h = hex3[1];
+    return [
+      parseInt(h[0] + h[0], 16),
+      parseInt(h[1] + h[1], 16),
+      parseInt(h[2] + h[2], 16),
+    ];
+  }
+  const rgb = s.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+  if (rgb) {
+    return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])];
+  }
+  return null;
+}
+
 function applyThemeVars(vars: Record<string, string>): void {
   for (const [k, v] of Object.entries(vars)) {
     if (!k.startsWith('--') || typeof v !== 'string') continue;
     document.documentElement.style.setProperty(k, v);
   }
-  const bg = vars['--color-background-primary'] || '';
-  const m = bg.match(/^#?([0-9a-f]{6})$/i);
-  if (m) {
-    const hex = m[1];
-    const r = parseInt(hex.slice(0, 2), 16);
-    const g = parseInt(hex.slice(2, 4), 16);
-    const b = parseInt(hex.slice(4, 6), 16);
+  const bg = vars['--background'] || vars['--color-background-primary'] || '';
+  let rgb = parseRgbColor(bg);
+  if (!rgb && bg && document.body) {
+    const probe = document.createElement('span');
+    probe.style.cssText = `position:absolute;visibility:hidden;color:${bg}`;
+    document.body.appendChild(probe);
+    rgb = parseRgbColor(getComputedStyle(probe).color);
+    probe.remove();
+  }
+  if (rgb) {
+    const [r, g, b] = rgb;
     const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
     document.documentElement.setAttribute('data-theme', lum < 0.5 ? 'dark' : 'light');
   }
@@ -712,10 +774,15 @@ function showView(
   elWatchDot.classList.toggle('hidden', !hasPath);
   elMenuReveal.classList.toggle('hidden', !hasPath);
   elMenuWatch.classList.toggle('hidden', !hasPath);
-  elMenuZoomRow.classList.toggle(
-    'hidden',
-    !(isDoc && (state.currentKind === 'word' || isActivePdfMode())),
-  );
+  elMenuZoomRow.classList.toggle('hidden', !isDoc);
+  elTopbarZoom.classList.toggle('hidden', !isDoc);
+  elBtnAnnotate.classList.toggle('hidden', !isDoc);
+  if (isDoc) {
+    applyActiveZoom();
+  } else {
+    setAnnotateMode(false);
+    closeAnnotationPopover();
+  }
   elSearchToggle.classList.toggle('hidden', !isDoc);
 
   if (!isDoc) {
@@ -737,20 +804,44 @@ function updateWatchStatus(): void {
     : '○ 实时监听：关';
 }
 
+function getOfficeExtClass(ext?: string): string {
+  const e = (ext || '').toLowerCase();
+  if (e === '.docx' || e === '.doc') return 'is-word';
+  if (e === '.xlsx' || e === '.xls' || e === '.csv') return 'is-excel';
+  if (e === '.pptx') return 'is-ppt';
+  return '';
+}
+
+function getOfficeIconSvg(ext?: string, size = 16): string {
+  const e = (ext || '').toLowerCase();
+  if (e === '.docx' || e === '.doc') {
+    return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true"><rect x="5" y="2" width="17" height="20" rx="2.5" fill="#2B579A" fill-opacity="0.18" stroke="#2B579A" stroke-width="1.2"/><path d="M11 8h8M11 12h8M11 16h5" stroke="#2B579A" stroke-width="1.3" stroke-linecap="round"/><rect x="1.5" y="5" width="12" height="14" rx="2" fill="#185ABD"/><path d="M4.2 8.7h1.4l1.1 4.4 1.1-4.4h1.3l1.1 4.4 1.1-4.4h1.3l-1.7 6.6H9.6L8.4 11l-1.2 4.3H5.9L4.2 8.7z" fill="#fff"/></svg>`;
+  }
+  if (e === '.xlsx' || e === '.xls' || e === '.csv') {
+    return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true"><rect x="5" y="2" width="17" height="20" rx="2.5" fill="#107C41" fill-opacity="0.18" stroke="#107C41" stroke-width="1.2"/><path d="M11 7.5h8M11 11.5h8M11 15.5h8M15 4.5v15" stroke="#107C41" stroke-width="1.2"/><rect x="1.5" y="5" width="12" height="14" rx="2" fill="#107C41"/><path d="M4.4 8.7H6l1.5 2.4L9 8.7h1.6l-2.3 3.3 2.4 3.3H9.1l-1.6-2.4-1.6 2.4H4.3l2.4-3.3-2.3-3.3z" fill="#fff"/></svg>`;
+  }
+  if (e === '.pptx') {
+    return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true"><rect x="5" y="2" width="17" height="20" rx="2.5" fill="#D24726" fill-opacity="0.18" stroke="#D24726" stroke-width="1.2"/><circle cx="15.5" cy="12" r="3.8" fill="#D24726" fill-opacity="0.4"/><path d="M15.5 8.2V12h3.8a3.8 3.8 0 0 0-3.8-3.8z" fill="#D24726"/><rect x="1.5" y="5" width="12" height="14" rx="2" fill="#D24726"/><path d="M4.8 8.7h3.1c1.6 0 2.6.9 2.6 2.2s-1 2.2-2.6 2.2H6.3v2.2H4.8V8.7zm1.5 1.3v1.8h1.4c.8 0 1.3-.3 1.3-.9s-.5-.9-1.3-.9H6.3z" fill="#fff"/></svg>`;
+  }
+  return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true"><rect x="4" y="2" width="16" height="20" rx="2.5" fill="#64748B" fill-opacity="0.2" stroke="#64748B" stroke-width="1.3"/><path d="M8 8h8M8 12h8M8 16h5" stroke="#64748B" stroke-width="1.4" stroke-linecap="round"/></svg>`;
+}
+
 function updateHeader(name?: string, ext?: string): void {
+  elSwitcherIcon.innerHTML = getOfficeIconSvg(ext, 16);
   if (!name) {
     elFileBadge.textContent = 'Office 预览';
     elFileBadge.title = '';
-    elExtPill.classList.add('hidden');
+    elExtPill.className = 'ext-pill hidden';
     return;
   }
   elFileBadge.textContent = name;
   elFileBadge.title = state.currentPath || name;
   if (ext) {
+    const cls = getOfficeExtClass(ext);
     elExtPill.textContent = ext.replace('.', '').toUpperCase();
-    elExtPill.classList.remove('hidden');
+    elExtPill.className = cls ? `ext-pill ${cls}` : 'ext-pill';
   } else {
-    elExtPill.classList.add('hidden');
+    elExtPill.className = 'ext-pill hidden';
   }
 }
 
@@ -921,17 +1012,23 @@ function renderFolderCollection(targetEl: HTMLElement, filterQuery = ''): void {
           main.appendChild(fRel);
         }
 
+        const iconWrap = document.createElement('span');
+        iconWrap.className = 'doc-type-icon';
+        iconWrap.innerHTML = getOfficeIconSvg(file.ext, 18);
+
         const meta = document.createElement('div');
         meta.className = 'file-row-meta';
         const mtimeEl = document.createElement('span');
         mtimeEl.className = 'file-mtime';
         mtimeEl.textContent = formatRelativeTime(file.mtimeMs);
         const pill = document.createElement('span');
-        pill.className = 'ext-pill';
+        const pillCls = getOfficeExtClass(file.ext);
+        pill.className = pillCls ? `ext-pill ${pillCls}` : 'ext-pill';
         pill.textContent = file.ext.replace('.', '');
         meta.appendChild(mtimeEl);
         meta.appendChild(pill);
 
+        row.appendChild(iconWrap);
         row.appendChild(main);
         row.appendChild(meta);
         row.addEventListener('click', () => {
@@ -964,7 +1061,8 @@ function renderFolderCollection(targetEl: HTMLElement, filterQuery = ''): void {
       const row = document.createElement('button');
       row.type = 'button';
       row.className = 'file-row';
-      row.innerHTML = `<div class="file-row-main"><div class="file-row-name">${escapeHtml(item.name)}</div><div class="file-row-rel">${escapeHtml(item.path)}</div></div><div class="file-row-meta"><span class="ext-pill">${escapeHtml(item.ext.replace('.', ''))}</span></div>`;
+      const pillCls = getOfficeExtClass(item.ext);
+      row.innerHTML = `<span class="doc-type-icon">${getOfficeIconSvg(item.ext, 18)}</span><div class="file-row-main"><div class="file-row-name">${escapeHtml(item.name)}</div><div class="file-row-rel">${escapeHtml(item.path)}</div></div><div class="file-row-meta"><span class="ext-pill${pillCls ? ` ${pillCls}` : ''}">${escapeHtml(item.ext.replace('.', ''))}</span></div>`;
       row.addEventListener('click', () => {
         toggleDrawer(false);
         void loadLocalFile(item.path);
@@ -1202,14 +1300,38 @@ function focusDomSearchMatch(index: number): void {
   elSearchHint.textContent = `${normalized + 1}/${total}`;
 }
 
+function updateZoomLabels(scale: number): void {
+  const txt = `${Math.round(scale * 100)}%`;
+  $('zoom-label').textContent = txt;
+  elTopZoomPct.textContent = txt;
+}
+
 function applyActiveZoom(): void {
-  if (isActivePdfMode() && activePdfDoc) {
-    if (pdfResizeTimer !== null) window.clearTimeout(pdfResizeTimer);
-    pdfResizeTimer = window.setTimeout(() => {
-      pdfResizeTimer = null;
-      void layoutAndRenderPdfPages(elPdfView.scrollTop);
-    }, 100);
-    $('zoom-label').textContent = `${Math.round(state.wordZoom * 100)}%`;
+  if (isActivePdfMode()) {
+    if (activePdfDoc) {
+      if (pdfResizeTimer !== null) window.clearTimeout(pdfResizeTimer);
+      pdfResizeTimer = window.setTimeout(() => {
+        pdfResizeTimer = null;
+        void layoutAndRenderPdfPages(elPdfView.scrollTop);
+      }, 100);
+    }
+    updateZoomLabels(state.wordZoom);
+    return;
+  }
+
+  if (state.currentKind === 'excel') {
+    (elExcelTable.style as any).zoom = String(state.excelZoom);
+    updateZoomLabels(state.excelZoom);
+    return;
+  }
+
+  if (state.currentKind === 'ppt') {
+    if (state.pptEngine === 'outline') {
+      (elPptOutlineMode.style as any).zoom = String(state.pptZoom);
+    } else if (state.pptPayload) {
+      rescalePptStage();
+    }
+    updateZoomLabels(state.pptZoom);
     return;
   }
 
@@ -1228,23 +1350,46 @@ function applyActiveZoom(): void {
         }
       }
       (elWordDocxContainer.style as any).zoom = String(state.wordZoom);
-      $('zoom-label').textContent = `${Math.round(state.wordZoom * 100)}%`;
+      updateZoomLabels(state.wordZoom);
     } else if (state.wordEngine === 'reading') {
       elWordReading.style.fontSize = `${Math.round(14 * state.readingZoom)}px`;
-      $('zoom-label').textContent = `${Math.round(state.readingZoom * 100)}%`;
+      updateZoomLabels(state.readingZoom);
     }
   }
 }
 
 function adjustZoom(direction: 'in' | 'out' | 'fit'): void {
+  const step = 0.1;
   if (isActivePdfMode()) {
     if (direction === 'fit') {
       state.wordZoomAuto = true;
     } else {
       state.wordZoomAuto = false;
-      const delta = direction === 'in' ? 0.1 : -0.1;
-      state.wordZoom = Math.max(0.4, Math.min(2, +(state.wordZoom + delta).toFixed(2)));
+      const delta = direction === 'in' ? step : -step;
+      state.wordZoom = Math.max(0.4, Math.min(2.5, +(state.wordZoom + delta).toFixed(2)));
     }
+    applyActiveZoom();
+    return;
+  }
+  if (state.currentKind === 'excel') {
+    if (direction === 'fit') {
+      state.excelZoom = 1;
+    } else {
+      const delta = direction === 'in' ? step : -step;
+      state.excelZoom = Math.max(0.4, Math.min(2.5, +(state.excelZoom + delta).toFixed(2)));
+    }
+    savePrefs({ excelZoom: state.excelZoom });
+    applyActiveZoom();
+    return;
+  }
+  if (state.currentKind === 'ppt') {
+    if (direction === 'fit') {
+      state.pptZoom = 1;
+    } else {
+      const delta = direction === 'in' ? step : -step;
+      state.pptZoom = Math.max(0.4, Math.min(2.5, +(state.pptZoom + delta).toFixed(2)));
+    }
+    savePrefs({ pptZoom: state.pptZoom });
     applyActiveZoom();
     return;
   }
@@ -1253,16 +1398,16 @@ function adjustZoom(direction: 'in' | 'out' | 'fit'): void {
       if (direction === 'fit') {
         state.readingZoom = 1;
       } else {
-        const delta = direction === 'in' ? 0.1 : -0.1;
-        state.readingZoom = Math.max(0.7, Math.min(2, +(state.readingZoom + delta).toFixed(2)));
+        const delta = direction === 'in' ? step : -step;
+        state.readingZoom = Math.max(0.6, Math.min(2.5, +(state.readingZoom + delta).toFixed(2)));
       }
     } else {
       if (direction === 'fit') {
         state.wordZoomAuto = true;
       } else {
         state.wordZoomAuto = false;
-        const delta = direction === 'in' ? 0.1 : -0.1;
-        state.wordZoom = Math.max(0.4, Math.min(2, +(state.wordZoom + delta).toFixed(2)));
+        const delta = direction === 'in' ? step : -step;
+        state.wordZoom = Math.max(0.4, Math.min(2.5, +(state.wordZoom + delta).toFixed(2)));
       }
     }
     applyActiveZoom();
@@ -1570,7 +1715,7 @@ async function layoutAndRenderPdfPages(preserveScrollTop?: number): Promise<void
 
   if (state.wordZoomAuto) {
     state.wordZoom = Math.max(0.4, Math.min(2, baseAvail / firstVp.width));
-    $('zoom-label').textContent = `${Math.round(state.wordZoom * 100)}%`;
+    updateZoomLabels(state.wordZoom);
   }
 
   if (pdfPageObserver) {
@@ -1989,8 +2134,245 @@ function colIndexToLetter(index: number): string {
   return res;
 }
 
+// --- Manual Excel Column Width & Row Height Resizing ---
+interface ExcelCustomDims {
+  cols: Record<string, number>;
+  rows: Record<string, number>;
+}
+
+const EXCEL_DIMS_PREFIX = 'ov_excel_dims:';
+let excelSuppressClickUntil = 0;
+let resizeTooltipEl: HTMLDivElement | null = null;
+
+function getExcelDimsKey(sheetName?: string): string {
+  const fileId = state.currentPath || state.uploadedFile?.name || state.currentName || '';
+  const sheet = sheetName || state.excelPayload?.activeSheet || '';
+  if (!fileId || !sheet) return '';
+  return `${EXCEL_DIMS_PREFIX}${fileId}::${sheet}`;
+}
+
+function loadExcelCustomDims(sheetName?: string): ExcelCustomDims {
+  const key = getExcelDimsKey(sheetName);
+  if (!key) return { cols: {}, rows: {} };
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return { cols: {}, rows: {} };
+    const parsed = JSON.parse(raw);
+    return {
+      cols: parsed?.cols && typeof parsed.cols === 'object' ? parsed.cols : {},
+      rows: parsed?.rows && typeof parsed.rows === 'object' ? parsed.rows : {},
+    };
+  } catch {
+    return { cols: {}, rows: {} };
+  }
+}
+
+function saveExcelCustomDims(dims: ExcelCustomDims, sheetName?: string): void {
+  const key = getExcelDimsKey(sheetName);
+  if (!key) return;
+  try {
+    const hasAny =
+      Object.keys(dims.cols).length > 0 || Object.keys(dims.rows).length > 0;
+    if (hasAny) {
+      window.localStorage.setItem(key, JSON.stringify(dims));
+    } else {
+      window.localStorage.removeItem(key);
+    }
+  } catch {}
+  elExcelTable.classList.toggle('excel-has-custom-dims', Object.keys(dims.cols).length > 0 || Object.keys(dims.rows).length > 0);
+}
+
+function showResizeTooltip(text: string, clientX: number, clientY: number): void {
+  if (!resizeTooltipEl) {
+    resizeTooltipEl = document.createElement('div');
+    resizeTooltipEl.className = 'resize-tooltip';
+    document.body.appendChild(resizeTooltipEl);
+  }
+  resizeTooltipEl.textContent = text;
+  resizeTooltipEl.style.left = `${Math.min(window.innerWidth - 110, clientX + 12)}px`;
+  resizeTooltipEl.style.top = `${Math.max(8, clientY - 26)}px`;
+  resizeTooltipEl.style.display = 'block';
+}
+
+function hideResizeTooltip(): void {
+  if (resizeTooltipEl) {
+    resizeTooltipEl.style.display = 'none';
+  }
+}
+
+function ensureExcelColgroup(): { cols: HTMLTableColElement[]; totalCols: number } {
+  const headerThs = Array.from(elExcelTable.querySelectorAll('thead th'));
+  const totalCols = Math.max(0, headerThs.length - 1);
+  let colgroup = elExcelTable.querySelector('colgroup') as HTMLTableColElement | null;
+  if (!colgroup || colgroup.children.length !== headerThs.length) {
+    const widths = headerThs.map((th, idx) => {
+      if (idx === 0) return 40;
+      const w = (th as HTMLElement).getBoundingClientRect().width;
+      const scale = state.excelZoom || 1;
+      return Math.max(28, Math.round(w / scale));
+    });
+    if (colgroup) colgroup.remove();
+    colgroup = document.createElement('colgroup') as any;
+    for (let i = 0; i < widths.length; i++) {
+      const col = document.createElement('col');
+      col.style.width = `${widths[i]}px`;
+      colgroup!.appendChild(col);
+    }
+    elExcelTable.insertBefore(colgroup!, elExcelTable.firstChild);
+    elExcelTable.classList.add('excel-fixed-layout');
+    elExcelTable.style.width = `${widths.reduce((a, b) => a + b, 0)}px`;
+  }
+  return {
+    cols: Array.from(colgroup!.children) as HTMLTableColElement[],
+    totalCols,
+  };
+}
+
+function recalcExcelTableWidth(colEls: HTMLTableColElement[]): void {
+  let totalW = 0;
+  for (const col of colEls) {
+    const w = parseFloat(col.style.width || '0');
+    if (Number.isFinite(w) && w > 0) totalW += w;
+  }
+  if (totalW > 0) {
+    elExcelTable.style.width = `${Math.round(totalW)}px`;
+  }
+}
+
+function autoFitExcelColumn(colIdx: number): void {
+  const { cols } = ensureExcelColgroup();
+  const colEl = cols[colIdx + 1];
+  if (!colEl) return;
+
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  let maxPx = 44;
+  const headerText = colIndexToLetter(colIdx);
+  ctx.font = '600 12px -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif';
+  maxPx = Math.max(maxPx, ctx.measureText(headerText).width + 22);
+
+  const cells = elExcelTable.querySelectorAll(`tbody td[data-col-idx="${colIdx}"]`);
+  let inspected = 0;
+  for (const cell of cells) {
+    const td = cell as HTMLTableCellElement;
+    if (td.colSpan > 1) continue;
+    const text = td.textContent || '';
+    if (!text) continue;
+    const cs = getComputedStyle(td);
+    ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    for (const line of text.split(/\r?\n/)) {
+      const w = ctx.measureText(line).width + 18;
+      if (w > maxPx) maxPx = w;
+    }
+    inspected++;
+    if (inspected >= 300) break;
+  }
+
+  const finalW = Math.max(36, Math.min(600, Math.ceil(maxPx)));
+  colEl.style.width = `${finalW}px`;
+  recalcExcelTableWidth(cols);
+
+  const dims = loadExcelCustomDims();
+  dims.cols[String(colIdx)] = finalW;
+  saveExcelCustomDims(dims);
+  showToast(`已自动适配列 ${headerText} 宽度 (${finalW}px)`);
+}
+
+function startColResize(e: MouseEvent, colIdx: number, handle: HTMLElement): void {
+  e.preventDefault();
+  e.stopPropagation();
+  const { cols } = ensureExcelColgroup();
+  const colEl = cols[colIdx + 1];
+  if (!colEl) return;
+
+  const scale = state.excelZoom || 1;
+  const startX = e.clientX;
+  const startW = parseFloat(colEl.style.width || '') || Math.round(handle.parentElement!.getBoundingClientRect().width / scale);
+  const colLetter = colIndexToLetter(colIdx);
+  let latestW = startW;
+
+  handle.classList.add('active');
+  document.body.classList.add('excel-resizing-col');
+  showResizeTooltip(`列 ${colLetter}: ${Math.round(latestW)}px`, e.clientX, e.clientY);
+
+  const onMove = (ev: MouseEvent) => {
+    const dx = (ev.clientX - startX) / scale;
+    latestW = Math.max(28, Math.min(900, Math.round(startW + dx)));
+    colEl.style.width = `${latestW}px`;
+    recalcExcelTableWidth(cols);
+    showResizeTooltip(`列 ${colLetter}: ${latestW}px`, ev.clientX, ev.clientY);
+  };
+
+  const onUp = () => {
+    window.removeEventListener('mousemove', onMove);
+    window.removeEventListener('mouseup', onUp);
+    handle.classList.remove('active');
+    document.body.classList.remove('excel-resizing-col');
+    hideResizeTooltip();
+    excelSuppressClickUntil = Date.now() + 200;
+
+    if (latestW !== startW) {
+      const dims = loadExcelCustomDims();
+      dims.cols[String(colIdx)] = latestW;
+      saveExcelCustomDims(dims);
+    }
+  };
+
+  window.addEventListener('mousemove', onMove);
+  window.addEventListener('mouseup', onUp);
+}
+
+function startRowResize(
+  e: MouseEvent,
+  tr: HTMLTableRowElement,
+  rowNum: number,
+  handle: HTMLElement,
+): void {
+  e.preventDefault();
+  e.stopPropagation();
+  const scale = state.excelZoom || 1;
+  const startY = e.clientY;
+  const startH = parseFloat(tr.style.height || '') || Math.round(tr.getBoundingClientRect().height / scale);
+  let latestH = startH;
+
+  handle.classList.add('active');
+  document.body.classList.add('excel-resizing-row');
+  showResizeTooltip(`第 ${rowNum} 行: ${Math.round(latestH)}px`, e.clientX, e.clientY);
+
+  const onMove = (ev: MouseEvent) => {
+    const dy = (ev.clientY - startY) / scale;
+    latestH = Math.max(18, Math.min(600, Math.round(startH + dy)));
+    tr.style.height = `${latestH}px`;
+    showResizeTooltip(`第 ${rowNum} 行: ${latestH}px`, ev.clientX, ev.clientY);
+  };
+
+  const onUp = () => {
+    window.removeEventListener('mousemove', onMove);
+    window.removeEventListener('mouseup', onUp);
+    handle.classList.remove('active');
+    document.body.classList.remove('excel-resizing-row');
+    hideResizeTooltip();
+    excelSuppressClickUntil = Date.now() + 200;
+
+    if (latestH !== startH) {
+      const dims = loadExcelCustomDims();
+      dims.rows[String(rowNum)] = latestH;
+      saveExcelCustomDims(dims);
+    }
+  };
+
+  window.addEventListener('mousemove', onMove);
+  window.addEventListener('mouseup', onUp);
+}
+
 // Single delegated click listener for copying Excel cell values or entire row
 elExcelTable.addEventListener('click', (e) => {
+  if (Date.now() < excelSuppressClickUntil) return;
+  if ((e.target as HTMLElement | null)?.closest('.col-resize-handle, .row-resize-handle')) {
+    return;
+  }
   const rowNumTd = (e.target as HTMLElement | null)?.closest('td.row-num');
   if (rowNumTd && elExcelTable.contains(rowNumTd)) {
     const tr = rowNumTd.parentElement as HTMLTableRowElement | null;
@@ -2004,8 +2386,26 @@ elExcelTable.addEventListener('click', (e) => {
     return;
   }
 
-  const td = (e.target as HTMLElement | null)?.closest('td:not(.row-num)');
+  const td = (e.target as HTMLElement | null)?.closest('td:not(.row-num)') as HTMLTableCellElement | null;
   if (!td || !elExcelTable.contains(td)) return;
+
+  if (state.annotateMode) {
+    const sheet = state.excelPayload?.activeSheet || 'Sheet1';
+    const rowNum = td.dataset.rowNum || '';
+    const colIdx = Number(td.dataset.colIdx ?? -1);
+    const colLetter = colIdx >= 0 ? colIndexToLetter(colIdx) : '';
+    const ref = colLetter && rowNum ? `${colLetter}${rowNum}` : '';
+    const location = ref ? `工作表「${sheet}」单元格 ${ref}` : `工作表「${sheet}」`;
+    const quote = (td.textContent || '').trim();
+    openAnnotationPopover({
+      location,
+      quote,
+      rect: td.getBoundingClientRect(),
+      anchorEl: td,
+    });
+    return;
+  }
+
   const val = td.textContent || '';
   if (val) {
     void navigator.clipboard?.writeText(val).catch(() => {});
@@ -2015,6 +2415,32 @@ elExcelTable.addEventListener('click', (e) => {
 
 const NUMERIC_CELL_RE = /^-?\d[\d,]*(\.\d+)?%?$/;
 
+function applyCellStyleToTd(td: HTMLTableCellElement, styleObj: any): void {
+  if (!styleObj || typeof styleObj !== 'object') return;
+  if (styleObj.bg) td.style.backgroundColor = styleObj.bg;
+  if (styleObj.color) td.style.color = styleObj.color;
+  if (styleObj.bold) td.style.fontWeight = '700';
+  if (styleObj.italic) td.style.fontStyle = 'italic';
+  const deco: string[] = [];
+  if (styleObj.underline) deco.push('underline');
+  if (styleObj.strike) deco.push('line-through');
+  if (deco.length > 0) td.style.textDecoration = deco.join(' ');
+  if (typeof styleObj.fontSize === 'number' && styleObj.fontSize > 0) {
+    td.style.fontSize = `${styleObj.fontSize}pt`;
+  }
+  if (styleObj.fontFamily) td.style.fontFamily = styleObj.fontFamily;
+  if (styleObj.hAlign) td.style.textAlign = styleObj.hAlign;
+  if (styleObj.vAlign) td.style.verticalAlign = styleObj.vAlign;
+  if (styleObj.wrap) td.classList.add('wrap-cell');
+  if (typeof styleObj.indent === 'number' && styleObj.indent > 0) {
+    td.style.paddingLeft = `${6 + styleObj.indent * 10}px`;
+  }
+  if (styleObj.bt) td.style.borderTop = styleObj.bt;
+  if (styleObj.br) td.style.borderRight = styleObj.br;
+  if (styleObj.bb) td.style.borderBottom = styleObj.bb;
+  if (styleObj.bl) td.style.borderLeft = styleObj.bl;
+}
+
 function appendExcelRowsToTbody(
   tbody: HTMLElement,
   rows: string[][],
@@ -2023,6 +2449,15 @@ function appendExcelRowsToTbody(
   cols: number,
   merges: any[],
   useMerges: boolean,
+  styleCtx?: {
+    useStyles: boolean;
+    styles: Record<string, any>;
+    cellStyleIds?: Array<Array<number | null>>;
+    rowHeights?: Array<number | null>;
+    hiddenRowFlags?: boolean[];
+    hiddenCols?: Set<number>;
+    customDims?: ExcelCustomDims;
+  },
 ): void {
   const mergeStart = new Map<string, { colspan: number; rowspan: number; spanId?: string }>();
   const skipCells = new Set<string>();
@@ -2066,15 +2501,51 @@ function appendExcelRowsToTbody(
     const tr = document.createElement('tr');
     tr.dataset.rowIdx = String(globalR);
 
+    if (styleCtx?.useStyles) {
+      if (styleCtx.hiddenRowFlags?.[localR]) {
+        tr.classList.add('excel-hidden-row');
+      }
+      const rh = styleCtx.rowHeights?.[localR];
+      if (typeof rh === 'number' && rh > 0) {
+        tr.style.height = `${rh}px`;
+      }
+    }
+
     const rowNum = document.createElement('td');
     rowNum.className = 'row-num';
-    rowNum.title = '点击复制整行';
+    rowNum.title = '点击复制整行；拖动底边调整行高（双击恢复）';
     const displayNum =
       Array.isArray(rowNumbers) && typeof rowNumbers[localR] === 'number'
         ? rowNumbers[localR]
         : globalR + 1;
     rowNum.textContent = String(displayNum);
+
+    const customDims = styleCtx?.customDims;
+    const customRowH = customDims?.rows?.[String(displayNum)];
+    if (typeof customRowH === 'number' && customRowH > 0) {
+      tr.style.height = `${customRowH}px`;
+    }
+
+    const rowHandle = document.createElement('span');
+    rowHandle.className = 'row-resize-handle';
+    rowHandle.title = '拖动调整行高，双击恢复原行高';
+    rowHandle.addEventListener('mousedown', (ev) => startRowResize(ev, tr, displayNum, rowHandle));
+    rowHandle.addEventListener('dblclick', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const origH = styleCtx?.useStyles ? styleCtx.rowHeights?.[localR] : null;
+      tr.style.height = typeof origH === 'number' && origH > 0 ? `${origH}px` : '';
+      const dims = loadExcelCustomDims();
+      delete dims.rows[String(displayNum)];
+      saveExcelCustomDims(dims);
+      showToast(`已恢复第 ${displayNum} 行默认高度`);
+    });
+    rowHandle.addEventListener('click', (ev) => ev.stopPropagation());
+    rowNum.appendChild(rowHandle);
+
     tr.appendChild(rowNum);
+
+    const rowStyleIds = styleCtx?.useStyles ? styleCtx.cellStyleIds?.[localR] : undefined;
 
     for (let c = 0; c < cols; c++) {
       const key = `${globalR}:${c}`;
@@ -2083,8 +2554,21 @@ function appendExcelRowsToTbody(
       const val = rowData[c] ?? '';
       td.textContent = val;
       td.title = val;
-      if (val && NUMERIC_CELL_RE.test(val.trim())) {
+      td.dataset.rowNum = String(displayNum);
+      td.dataset.colIdx = String(c);
+      if (styleCtx?.useStyles && styleCtx.hiddenCols?.has(c)) {
+        td.classList.add('excel-hidden-col');
+      }
+      const styleId = rowStyleIds?.[c];
+      const cellStyle =
+        styleCtx?.useStyles && styleId !== null && styleId !== undefined
+          ? styleCtx.styles[String(styleId)]
+          : undefined;
+      if (val && NUMERIC_CELL_RE.test(val.trim()) && !cellStyle?.hAlign) {
         td.classList.add('num-cell');
+      }
+      if (cellStyle) {
+        applyCellStyleToTd(td, cellStyle);
       }
       if (useMerges) {
         const merge = mergeStart.get(key);
@@ -2127,6 +2611,11 @@ function updateExcelStatsAndMore(): void {
     state.excelFreezeHeader && !p.filtered,
   );
   $('btn-excel-freeze').classList.toggle('active', state.excelFreezeHeader);
+
+  const hasStyles = Boolean(p.styled);
+  const btnStyled = $('btn-excel-styled');
+  btnStyled.classList.toggle('hidden', !hasStyles);
+  btnStyled.classList.toggle('active', hasStyles && state.excelStyled);
 }
 
 function renderExcelPayload(payload: any): void {
@@ -2134,24 +2623,99 @@ function renderExcelPayload(payload: any): void {
     ...payload,
     rows: payload.rows || [],
     rowNumbers: payload.rowNumbers || undefined,
+    styles: payload.styles || undefined,
+    cellStyleIds: payload.cellStyleIds || undefined,
+    rowHeights: payload.rowHeights || undefined,
+    hiddenRowFlags: payload.hiddenRowFlags || undefined,
+    colWidths: payload.colWidths || undefined,
+    hiddenCols: payload.hiddenCols || undefined,
   };
   excelActiveMergeTds.clear();
   showView('excel');
 
   const useMerges = !payload.filtered;
+  const useStyles = Boolean(payload.styled) && state.excelStyled;
   const cols = Math.max(1, payload.totalCols || 0);
+  const hiddenColsSet = new Set<number>(
+    useStyles && Array.isArray(payload.hiddenCols) ? payload.hiddenCols : [],
+  );
 
+  const customDims = loadExcelCustomDims(payload.activeSheet);
+  const hasCustomCols = Object.keys(customDims.cols).length > 0;
+  const hasCustomAny = hasCustomCols || Object.keys(customDims.rows).length > 0;
+
+  elExcelTable.classList.toggle('excel-styled', useStyles);
+  elExcelTable.classList.toggle('excel-has-custom-dims', hasCustomAny);
+  elExcelTable.classList.toggle('excel-fixed-layout', hasCustomCols);
   elExcelTable.innerHTML = '';
+
+  const hasBaseColWidths =
+    useStyles && Array.isArray(payload.colWidths) && payload.colWidths.length > 0;
+  if (hasBaseColWidths || hasCustomCols) {
+    const colgroup = document.createElement('colgroup');
+    const rowNumCol = document.createElement('col');
+    rowNumCol.style.width = '40px';
+    colgroup.appendChild(rowNumCol);
+    let totalW = 40;
+    for (let c = 0; c < cols; c++) {
+      const col = document.createElement('col');
+      const customW = customDims.cols[String(c)];
+      if (useStyles && hiddenColsSet.has(c) && !(customW > 0)) {
+        col.style.width = '0px';
+      } else {
+        const w =
+          typeof customW === 'number' && customW > 0
+            ? customW
+            : (hasBaseColWidths ? payload.colWidths[c] : undefined) || 100;
+        col.style.width = `${w}px`;
+        totalW += w;
+      }
+      colgroup.appendChild(col);
+    }
+    elExcelTable.style.width = `${totalW}px`;
+    elExcelTable.appendChild(colgroup);
+  } else {
+    elExcelTable.style.width = '';
+  }
+
   const thead = document.createElement('thead');
   const headRow = document.createElement('tr');
   const corner = document.createElement('th');
   corner.className = 'corner';
   corner.textContent = '#';
+  corner.title = hasCustomAny
+    ? '双击重置手动调整的列宽与行高'
+    : '拖动列右边缘调整列宽，拖动行号底边调整行高';
+  corner.addEventListener('dblclick', () => {
+    const dims = loadExcelCustomDims();
+    if (
+      Object.keys(dims.cols).length === 0 &&
+      Object.keys(dims.rows).length === 0
+    ) {
+      return;
+    }
+    saveExcelCustomDims({ cols: {}, rows: {} });
+    if (state.excelPayload) renderExcelPayload(state.excelPayload);
+    showToast('已重置当前工作表列宽与行高');
+  });
   headRow.appendChild(corner);
 
   for (let c = 0; c < cols; c++) {
     const th = document.createElement('th');
     th.textContent = colIndexToLetter(c);
+    if (useStyles && hiddenColsSet.has(c) && !(customDims.cols[String(c)] > 0)) {
+      th.classList.add('excel-hidden-col');
+    }
+    const colHandle = document.createElement('span');
+    colHandle.className = 'col-resize-handle';
+    colHandle.title = '拖动调整列宽，双击自动适配';
+    colHandle.addEventListener('mousedown', (ev) => startColResize(ev, c, colHandle));
+    colHandle.addEventListener('dblclick', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      autoFitExcelColumn(c);
+    });
+    th.appendChild(colHandle);
     headRow.appendChild(th);
   }
   thead.appendChild(headRow);
@@ -2166,6 +2730,15 @@ function renderExcelPayload(payload: any): void {
     cols,
     payload.merges || [],
     useMerges,
+    {
+      useStyles,
+      styles: state.excelPayload.styles || {},
+      cellStyleIds: state.excelPayload.cellStyleIds,
+      rowHeights: state.excelPayload.rowHeights,
+      hiddenRowFlags: state.excelPayload.hiddenRowFlags,
+      hiddenCols: hiddenColsSet,
+      customDims,
+    },
   );
   elExcelTable.appendChild(tbody);
 
@@ -2279,7 +2852,28 @@ async function loadMoreExcelRows(): Promise<void> {
         ? [...(prev.rowNumbers || []), ...(nextData.rowNumbers || [])]
         : undefined;
 
+    const mergedStyles =
+      prev.styles || nextData.styles
+        ? { ...(prev.styles || {}), ...(nextData.styles || {}) }
+        : undefined;
+    const mergedCellStyleIds =
+      Array.isArray(prev.cellStyleIds) || Array.isArray(nextData.cellStyleIds)
+        ? [...(prev.cellStyleIds || []), ...(nextData.cellStyleIds || [])]
+        : undefined;
+    const mergedRowHeights =
+      Array.isArray(prev.rowHeights) || Array.isArray(nextData.rowHeights)
+        ? [...(prev.rowHeights || []), ...(nextData.rowHeights || [])]
+        : undefined;
+    const mergedHiddenRowFlags =
+      Array.isArray(prev.hiddenRowFlags) || Array.isArray(nextData.hiddenRowFlags)
+        ? [...(prev.hiddenRowFlags || []), ...(nextData.hiddenRowFlags || [])]
+        : undefined;
+
     const cols = Math.max(prev.totalCols || 0, nextData.totalCols || 0);
+    const useStyles = Boolean(prev.styled || nextData.styled) && state.excelStyled;
+    const hiddenColsSet = new Set<number>(
+      useStyles && Array.isArray(prev.hiddenCols) ? prev.hiddenCols : [],
+    );
     const tbody = elExcelTable.querySelector('tbody');
     if (tbody) {
       appendExcelRowsToTbody(
@@ -2290,6 +2884,15 @@ async function loadMoreExcelRows(): Promise<void> {
         cols,
         nextData.merges || [],
         !prev.filtered,
+        {
+          useStyles,
+          styles: mergedStyles || {},
+          cellStyleIds: nextData.cellStyleIds,
+          rowHeights: nextData.rowHeights,
+          hiddenRowFlags: nextData.hiddenRowFlags,
+          hiddenCols: hiddenColsSet,
+          customDims: loadExcelCustomDims(prev.activeSheet),
+        },
       );
     }
 
@@ -2300,6 +2903,10 @@ async function loadMoreExcelRows(): Promise<void> {
       totalCols: cols,
       rows: mergedRows,
       rowNumbers: mergedRowNumbers,
+      styles: mergedStyles,
+      cellStyleIds: mergedCellStyleIds,
+      rowHeights: mergedRowHeights,
+      hiddenRowFlags: mergedHiddenRowFlags,
     };
     updateExcelStatsAndMore();
   } catch (err: any) {
@@ -2353,12 +2960,15 @@ function rescalePptStage(): void {
   const availH = Math.max(120, wrap?.clientHeight || elPptView.clientHeight - 70);
   const ratio = payload.aspectRatio || 16 / 9;
 
-  let dispW = availW;
-  let dispH = dispW / ratio;
-  if (dispH > availH) {
-    dispH = availH;
-    dispW = dispH * ratio;
+  let baseW = availW;
+  let baseH = baseW / ratio;
+  if (baseH > availH) {
+    baseH = availH;
+    baseW = baseH * ratio;
   }
+
+  const dispW = baseW * state.pptZoom;
+  const dispH = baseH * state.pptZoom;
 
   elPptCanvas.style.width = `${Math.round(dispW)}px`;
   elPptCanvas.style.height = `${Math.round(dispH)}px`;
@@ -2736,6 +3346,7 @@ async function loadLocalFile(
     state.wordEngine = latestPrefs.wordEngine || 'docx';
     state.pptEngine = latestPrefs.pptEngine || 'slide';
     state.excelFreezeHeader = latestPrefs.excelFreezeHeader !== false;
+    state.excelStyled = latestPrefs.excelStyled !== false;
     state.wordZoomAuto = true;
     state.wordBuffer = null;
     state.pptPayload = null;
@@ -3420,13 +4031,16 @@ $('mode-reading').addEventListener('click', () => {
 $('btn-zoom-out').addEventListener('click', () => adjustZoom('out'));
 $('btn-zoom-fit').addEventListener('click', () => adjustZoom('fit'));
 $('btn-zoom-in').addEventListener('click', () => adjustZoom('in'));
+$('btn-top-zoom-out').addEventListener('click', () => adjustZoom('out'));
+$('btn-top-zoom-reset').addEventListener('click', () => adjustZoom('fit'));
+$('btn-top-zoom-in').addEventListener('click', () => adjustZoom('in'));
 
-// Ctrl + Wheel zoom in Word & PDF modes
+// Ctrl/Cmd + Wheel (and trackpad pinch) zoom in all document modes
 elStage.addEventListener(
   'wheel',
   (e) => {
-    if (!e.ctrlKey) return;
-    if (state.currentKind !== 'word' && !isActivePdfMode()) return;
+    if (!e.ctrlKey && !e.metaKey) return;
+    if (!state.currentKind) return;
     e.preventDefault();
     adjustZoom(e.deltaY < 0 ? 'in' : 'out');
   },
@@ -3436,6 +4050,13 @@ elStage.addEventListener(
 // Excel controls
 $('btn-excel-more').addEventListener('click', () => {
   void loadMoreExcelRows();
+});
+$('btn-excel-styled').addEventListener('click', () => {
+  state.excelStyled = !state.excelStyled;
+  savePrefs({ excelStyled: state.excelStyled });
+  if (state.excelPayload) {
+    renderExcelPayload(state.excelPayload);
+  }
 });
 $('btn-excel-freeze').addEventListener('click', () => {
   state.excelFreezeHeader = !state.excelFreezeHeader;
@@ -3500,6 +4121,372 @@ $('btn-ppt-notes').addEventListener('click', () => {
   renderCurrentSlide();
 });
 
+// --- Document Annotation & Send-to-Chat ---
+interface AnnotationTarget {
+  location: string;
+  quote: string;
+  rect?: DOMRect;
+  anchorEl?: HTMLElement | null;
+}
+
+let activeAnnotation: AnnotationTarget | null = null;
+let pendingSelectionAnnotation: AnnotationTarget | null = null;
+let sendingAnnotation = false;
+
+function setAnnotateMode(enabled: boolean): void {
+  state.annotateMode = enabled;
+  elBtnAnnotate.classList.toggle('active', enabled);
+  $('root').classList.toggle('annotate-mode', enabled);
+  if (!enabled) {
+    hideAnnotateFab();
+  } else {
+    showToast('标注模式已开启：点击单元格/段落或选中文字即可输入修改意见');
+  }
+}
+
+function hideAnnotateFab(): void {
+  elAnnotateFab.classList.add('hidden');
+  pendingSelectionAnnotation = null;
+}
+
+function closeAnnotationPopover(): void {
+  elAnnotatePopover.classList.add('hidden');
+  activeAnnotation = null;
+  elAnnotateInput.value = '';
+  elBtnAnnotateSend.disabled = false;
+  elBtnAnnotateSend.textContent = '发送';
+}
+
+function positionFixedBox(el: HTMLElement, rect: DOMRect, preferredBelow = true): void {
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const boxW = el.offsetWidth || 340;
+  const boxH = el.offsetHeight || 180;
+  let left = rect.left;
+  if (left + boxW > vw - 10) left = Math.max(10, vw - boxW - 10);
+  if (left < 10) left = 10;
+
+  let top = preferredBelow ? rect.bottom + 8 : rect.top - boxH - 8;
+  if (preferredBelow && top + boxH > vh - 10) {
+    top = Math.max(46, rect.top - boxH - 8);
+  }
+  if (!preferredBelow && top < 46) {
+    top = Math.min(vh - boxH - 10, rect.bottom + 8);
+  }
+  if (top + boxH > vh - 10) {
+    top = Math.max(46, vh - boxH - 10);
+  }
+  el.style.left = `${Math.round(left)}px`;
+  el.style.top = `${Math.round(top)}px`;
+}
+
+function openAnnotationPopover(target: AnnotationTarget): void {
+  hideAnnotateFab();
+  activeAnnotation = target;
+  elAnnotateLoc.textContent = `📌 ${target.location}`;
+  const cleanQuote = target.quote.replace(/\s+/g, ' ').trim();
+  if (cleanQuote) {
+    elAnnotateQuote.textContent = cleanQuote.length > 220 ? `${cleanQuote.slice(0, 220)}…` : cleanQuote;
+    elAnnotateQuote.classList.remove('hidden');
+  } else {
+    elAnnotateQuote.textContent = '';
+    elAnnotateQuote.classList.add('hidden');
+  }
+  elAnnotateInput.value = '';
+  elBtnAnnotateSend.disabled = false;
+  elBtnAnnotateSend.textContent = '发送';
+  elAnnotatePopover.classList.remove('hidden');
+
+  const fallbackRect = new DOMRect(
+    Math.max(20, window.innerWidth / 2 - 170),
+    88,
+    340,
+    24,
+  );
+  positionFixedBox(elAnnotatePopover, target.rect || fallbackRect, true);
+  window.setTimeout(() => elAnnotateInput.focus(), 0);
+}
+
+function describeElementLocation(el: HTMLElement | null): AnnotationTarget | null {
+  if (!el) return null;
+
+  // Excel cell
+  const excelTd = el.closest('#excel-table tbody td:not(.row-num)') as HTMLTableCellElement | null;
+  if (excelTd) {
+    const sheet = state.excelPayload?.activeSheet || 'Sheet1';
+    const rowNum = excelTd.dataset.rowNum || '';
+    const colIdx = Number(excelTd.dataset.colIdx ?? -1);
+    const colLetter = colIdx >= 0 ? colIndexToLetter(colIdx) : '';
+    const ref = colLetter && rowNum ? `${colLetter}${rowNum}` : '';
+    return {
+      location: ref ? `工作表「${sheet}」单元格 ${ref}` : `工作表「${sheet}」`,
+      quote: (excelTd.textContent || '').trim(),
+      rect: excelTd.getBoundingClientRect(),
+      anchorEl: excelTd,
+    };
+  }
+
+  // PDF page
+  const pdfShell = el.closest('.pdf-page-shell') as HTMLElement | null;
+  if (pdfShell) {
+    const pageNum = pdfShell.dataset.pageNumber || pdfShell.querySelector('.pdf-page-badge')?.textContent?.match(/\d+/)?.[0] || '1';
+    const kindLabel = state.currentKind === 'ppt' ? `PPT 第 ${pageNum} 页` : `第 ${pageNum} 页`;
+    return {
+      location: kindLabel,
+      quote: '',
+      rect: el.getBoundingClientRect(),
+      anchorEl: pdfShell,
+    };
+  }
+
+  // PPT slide element
+  const pptEl = el.closest('.ppt-el') as HTMLElement | null;
+  if (pptEl) {
+    return {
+      location: `幻灯片第 ${state.pptSlideIdx + 1} 页`,
+      quote: (pptEl.textContent || '').trim(),
+      rect: pptEl.getBoundingClientRect(),
+      anchorEl: pptEl,
+    };
+  }
+  const pptCard = el.closest('.ppt-outline-card') as HTMLElement | null;
+  if (pptCard) {
+    const heading = pptCard.querySelector('h3')?.textContent?.trim() || `幻灯片第 ${state.pptSlideIdx + 1} 页`;
+    return {
+      location: heading,
+      quote: (pptCard.textContent || '').trim(),
+      rect: pptCard.getBoundingClientRect(),
+      anchorEl: pptCard,
+    };
+  }
+
+  // Word docx / reading mode block
+  const wordBlock = el.closest(
+    '#word-docx-container td, #word-docx-container th, #word-docx-container p, #word-docx-container li, #word-docx-container h1, #word-docx-container h2, #word-docx-container h3, #word-reading-container td, #word-reading-container th, #word-reading-container p, #word-reading-container li, #word-reading-container h1, #word-reading-container h2, #word-reading-container h3',
+  ) as HTMLElement | null;
+  if (wordBlock) {
+    const tag = wordBlock.tagName.toLowerCase();
+    const section = wordBlock.closest('section.docx');
+    let pagePrefix = 'Word 正文';
+    if (section) {
+      const allSections = Array.from(elWordDocxContainer.querySelectorAll('section.docx'));
+      const pageIdx = allSections.indexOf(section);
+      if (pageIdx >= 0) pagePrefix = `Word 第 ${pageIdx + 1} 页`;
+    }
+    const label = tag === 'td' || tag === 'th' ? `${pagePrefix} 表格单元格` : pagePrefix;
+    return {
+      location: label,
+      quote: (wordBlock.textContent || '').trim(),
+      rect: wordBlock.getBoundingClientRect(),
+      anchorEl: wordBlock,
+    };
+  }
+
+  return null;
+}
+
+function buildAnnotationMessage(target: AnnotationTarget, comment: string): string {
+  const fileLabel = state.currentPath || state.currentName || '当前文档';
+  const lines = [
+    '请按以下标注修改文档：',
+    `- 文件：${fileLabel}`,
+    `- 位置：${target.location}`,
+  ];
+  const quote = target.quote.trim();
+  if (quote) {
+    const compact = quote.length > 500 ? `${quote.slice(0, 500)}…` : quote;
+    lines.push(`- 原内容：${compact}`);
+  }
+  lines.push(`- 修改意见：${comment}`);
+  return lines.join('\n');
+}
+
+async function copyTextFallback(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function submitAnnotation(): Promise<void> {
+  if (!activeAnnotation || sendingAnnotation) return;
+  const comment = elAnnotateInput.value.trim();
+  if (!comment) {
+    showToast('请先输入修改意见');
+    elAnnotateInput.focus();
+    return;
+  }
+
+  const target = activeAnnotation;
+  const msg = buildAnnotationMessage(target, comment);
+  sendingAnnotation = true;
+  elBtnAnnotateSend.disabled = true;
+  elBtnAnnotateSend.textContent = '发送中…';
+
+  try {
+    const convId = String((window as any).sidecar?.conversationId || '').trim();
+    const res = await apiFetch('/api/send-comment', {
+      method: 'POST',
+      body: JSON.stringify({
+        conversationId: convId || undefined,
+        message: msg,
+        title: `文档标注：${state.currentName || ''}`,
+      }),
+    });
+    if (target.anchorEl) {
+      target.anchorEl.classList.add('annotated-mark');
+    }
+    closeAnnotationPopover();
+    if (res?.ok) {
+      showToast('已发送到对话，AI 将按意见修改');
+    } else {
+      await copyTextFallback(msg);
+      showToast(res?.error || '未能直发，已复制到剪贴板');
+    }
+  } catch (err: any) {
+    const copied = await copyTextFallback(msg);
+    try {
+      const fileUri = state.currentPath
+        ? `file://${encodeURI(state.currentPath)}`
+        : undefined;
+      if (fileUri && (window as any).sidecar?.ui?.addArtifactComment) {
+        (window as any).sidecar.ui.addArtifactComment({
+          uri: fileUri,
+          comment: `${target.location}\n${comment}`,
+          selection: target.quote.slice(0, 300),
+          pageTitle: state.currentName || undefined,
+        });
+      }
+    } catch {}
+    if (target.anchorEl) {
+      target.anchorEl.classList.add('annotated-mark');
+    }
+    closeAnnotationPopover();
+    showToast(
+      copied
+        ? '已复制到剪贴板，请在对话框粘贴发送'
+        : err?.message || '发送失败，请重试',
+    );
+  } finally {
+    sendingAnnotation = false;
+    elBtnAnnotateSend.disabled = false;
+    elBtnAnnotateSend.textContent = '发送';
+  }
+}
+
+elBtnAnnotate.addEventListener('click', () => {
+  setAnnotateMode(!state.annotateMode);
+});
+
+elAnnotateFab.addEventListener('click', () => {
+  if (pendingSelectionAnnotation) {
+    openAnnotationPopover(pendingSelectionAnnotation);
+  }
+});
+
+$('btn-annotate-close').addEventListener('click', closeAnnotationPopover);
+$('btn-annotate-cancel').addEventListener('click', closeAnnotationPopover);
+$('btn-annotate-send').addEventListener('click', () => {
+  void submitAnnotation();
+});
+$('btn-annotate-copy').addEventListener('click', async () => {
+  if (!activeAnnotation) return;
+  const comment = elAnnotateInput.value.trim();
+  const msg = buildAnnotationMessage(activeAnnotation, comment || '（请补充修改意见）');
+  const ok = await copyTextFallback(msg);
+  showToast(ok ? '已复制标注内容到剪贴板' : '复制失败');
+});
+
+elAnnotateInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+    e.preventDefault();
+    void submitAnnotation();
+  } else if (e.key === 'Escape') {
+    e.preventDefault();
+    closeAnnotationPopover();
+  }
+});
+
+// Click any document block in annotate mode (Excel handled in elExcelTable listener)
+elStage.addEventListener('click', (e) => {
+  if (!state.annotateMode || !state.currentKind) return;
+  const rawTarget = e.target as HTMLElement | null;
+  if (!rawTarget) return;
+  if (rawTarget.closest('#excel-table')) return;
+  if (rawTarget.closest('#excel-tabs, #ppt-thumbs, .ppt-notes-panel')) return;
+  const selText = (window.getSelection()?.toString() || '').trim();
+  if (selText) return; // handled by mouseup selection flow
+  const target = describeElementLocation(rawTarget);
+  if (target) {
+    e.stopPropagation();
+    openAnnotationPopover(target);
+  }
+});
+
+// Selecting text inside any document view surfaces a floating annotate pill (or opens directly in annotate mode)
+elStage.addEventListener('mouseup', () => {
+  if (!state.currentKind) return;
+  window.setTimeout(() => {
+    const sel = window.getSelection();
+    const text = (sel?.toString() || '').trim();
+    if (!sel || !text || sel.rangeCount === 0) {
+      if (elAnnotatePopover.classList.contains('hidden')) {
+        hideAnnotateFab();
+      }
+      return;
+    }
+    const range = sel.getRangeAt(0);
+    const commonEl =
+      range.commonAncestorContainer.nodeType === Node.ELEMENT_NODE
+        ? (range.commonAncestorContainer as HTMLElement)
+        : range.commonAncestorContainer.parentElement;
+    if (!commonEl || !elStage.contains(commonEl)) return;
+    const rect = range.getBoundingClientRect();
+    if (!rect || (rect.width === 0 && rect.height === 0)) return;
+    const base = describeElementLocation(commonEl);
+    const target: AnnotationTarget = {
+      location: base?.location || (state.currentKind === 'word' ? 'Word 正文' : state.currentKind === 'ppt' ? `幻灯片第 ${state.pptSlideIdx + 1} 页` : '文档选区'),
+      quote: text,
+      rect,
+      anchorEl: base?.anchorEl || null,
+    };
+    if (state.annotateMode) {
+      openAnnotationPopover(target);
+      return;
+    }
+    pendingSelectionAnnotation = target;
+    elAnnotateFab.classList.remove('hidden');
+    positionFixedBox(elAnnotateFab, rect, false);
+  }, 10);
+});
+
+document.addEventListener('mousedown', (e) => {
+  const t = e.target as HTMLElement | null;
+  if (!t) return;
+  if (
+    !elAnnotatePopover.classList.contains('hidden') &&
+    !t.closest('#annotate-popover') &&
+    !t.closest('#annotate-fab') &&
+    !t.closest('#btn-annotate') &&
+    !(state.annotateMode && t.closest('#stage'))
+  ) {
+    closeAnnotationPopover();
+  }
+  if (
+    !elAnnotateFab.classList.contains('hidden') &&
+    !t.closest('#annotate-fab')
+  ) {
+    // Allow click event on fab itself
+    window.setTimeout(() => {
+      if (!(window.getSelection()?.toString() || '').trim()) {
+        hideAnnotateFab();
+      }
+    }, 120);
+  }
+});
+
 // Global keyboard shortcuts (Ctrl+F, Ctrl+Zoom, Esc, Left/Right PPT nav)
 document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
@@ -3510,10 +4497,7 @@ document.addEventListener('keydown', (e) => {
     return;
   }
 
-  if (
-    (e.ctrlKey || e.metaKey) &&
-    (state.currentKind === 'word' || isActivePdfMode())
-  ) {
+  if ((e.ctrlKey || e.metaKey) && state.currentKind) {
     if (e.key === '=' || e.key === '+') {
       e.preventDefault();
       adjustZoom('in');
@@ -3532,6 +4516,14 @@ document.addEventListener('keydown', (e) => {
   }
 
   if (e.key === 'Escape') {
+    if (!elAnnotatePopover.classList.contains('hidden')) {
+      closeAnnotationPopover();
+      return;
+    }
+    if (state.annotateMode) {
+      setAnnotateMode(false);
+      return;
+    }
     if (!elDrawer.classList.contains('hidden')) {
       toggleDrawer(false);
       return;
@@ -3566,6 +4558,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 async function bootstrap(): Promise<void> {
+  elSwitcherIcon.innerHTML = getOfficeIconSvg(undefined, 16);
   window.setTimeout(() => {
     void runUpdateCheck(false);
   }, 1500);
